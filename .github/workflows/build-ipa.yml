@@ -1,12 +1,12 @@
-name: Build iOS IPA
+name: Reader 2 Preview
 
 on:
   workflow_dispatch:
   push:
-    tags: ['v*']
+    branches: ['preview/reader-2']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-ipa:
@@ -45,7 +45,7 @@ jobs:
           xcrun vtool -show-build "$APP/DatawhaleReader" | tee build/version.txt
           grep -Eq '^[[:space:]]*sdk[[:space:]]+27[.]0$' build/version.txt
           cp DatawhaleReader/Info.plist "$APP/Info.plist"
-          cp DatawhaleReader/Resources/articles.json "$APP/articles.json"
+          cp DatawhaleReader/Resources/* "$APP/"
           xcrun actool DatawhaleReader/Assets.xcassets --compile "$APP" \
             --platform iphoneos --minimum-deployment-target 27.0 --target-device iphone \
             --app-icon AppIcon --output-partial-info-plist build/actool.plist >/dev/null
@@ -62,21 +62,10 @@ jobs:
           zip -r -1 -q datawhale.ipa Payload
           ls -lh datawhale.ipa
 
-      - name: Publish Release to GitHub
-        env:
-          GH_TOKEN: ${{ github.token }}
-        if: github.ref_type == 'tag'
-        run: |
-          set -euo pipefail
-          RELEASE_TAG="$GITHUB_REF_NAME"
-          ASSET="build/ipa/datawhale-${RELEASE_TAG}.ipa"
-          mv build/ipa/datawhale.ipa "$ASSET"
-          unzip -tq "$ASSET"
-          shasum -a 256 "$ASSET" > "$RUNNER_TEMP/checksum"
-          cat > "$RUNNER_TEMP/notes.md" <<EOF
-          使用 iOS 27.0 SDK 编译并核验可执行文件。最低系统版本为 iOS 27.0。
-          内置 709 篇离线文章，其中公众号 20 篇、官网 689 篇。
-          IPA 未使用分发证书签名，安装前需要自行签名。
-          SHA-256 $(cut -d ' ' -f1 "$RUNNER_TEMP/checksum")
-          EOF
-          gh release create "$RELEASE_TAG" "$ASSET" --verify-tag --title "datawhale ${RELEASE_TAG}" --notes-file "$RUNNER_TEMP/notes.md"
+      - name: Upload preview only
+        uses: actions/upload-artifact@v4
+        with:
+          name: Datawhale-2-preview
+          path: build/ipa/datawhale.ipa
+          retention-days: 7
+          if-no-files-found: error

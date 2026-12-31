@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; img-src https: file: data:; style-src 'self' file: 'unsafe-inline'; script-src 'self' file:">
+<title>Datawhale · 阅读</title>
+<link rel="stylesheet" href="style.css">
+<body>
+<main id="shelf">
+<header><div><small>DATAWHALE</small><h1>阅读</h1></div><button id="manage" aria-label="管理书库"><img src="whale.png" alt=""></button></header>
+<input type="search" id="query" placeholder="搜索文章或正文" aria-label="搜索文章或正文">
+<div id="feature"></div>
+<div class="section"><h2>最近更新</h2><button id="sort">最新优先 ↓</button></div>
+<div id="list"></div>
+</main>
+<nav></nav>
+<section id="reader" hidden>
+<div id="scroll"><article></article></div>
+<div id="bar"><button id="back" aria-label="返回"></button><span>Datawhale</span><button id="format" aria-label="阅读设置">Aa</button><button id="mark" aria-label="收藏"></button></div>
+<footer><progress max="1" value="0"></progress><span id="percent"></span></footer>
+</section>
+<dialog id="prefs"><div class="section"><h2>阅读设置</h2><button class="close">完成</button></div>
+<div class="controls"><button id="less">小 A</button><output></output><button id="more">大 A</button></div><div class="controls" id="papers"></div>
+<label><input type="checkbox" id="loose"> 宽松行距</label></dialog>
+<dialog id="settings"><div class="section"><h2>公众号书库</h2><button class="close">完成</button></div>
+<p id="stats"></p><p id="sync"></p><p>打开应用时自动检查 Datawhale 公众号的公开订阅。新文章保存在本机，离线也能阅读。订阅仅返回近期文章。</p></dialog>
+<script src="library.js"></script><script src="reader.js"></script>
+</body></html>
