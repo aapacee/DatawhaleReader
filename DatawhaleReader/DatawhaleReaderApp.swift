@@ -8,9 +8,78 @@ struct DatawhaleReaderApp: App {
     }
 }
 
-struct LibraryView: UIViewRepresentable {
-    @MainActor final class Navigation: NSObject, WKNavigationDelegate {
+struct LibraryView: View {
+    @StateObject private var reader = ReaderSession()
+    @State private var selection = 0
+
+    var body: some View {
+        TabView(selection: $selection) {
+            Tab("阅读", systemImage: "book", value: 0) { page(0) }
+            Tab("收藏", systemImage: "bookmark", value: 1) { page(1) }
+            Tab("足迹", systemImage: "clock", value: 2) { page(2) }
+            Tab("搜索", systemImage: "magnifyingglass", value: 3) { page(3) }
+        }
+    }
+
+    private func page(_ index: Int) -> some View {
+        ReaderHost(reader: reader, index: index, active: selection == index)
+            .toolbar(reader.reading ? .hidden : .visible, for: .tabBar)
+    }
+}
+
+// Keep one article document and one feed sync across the four native tabs.
+struct ReaderHost: UIViewRepresentable {
+    let reader: ReaderSession
+    let index: Int
+    let active: Bool
+
+    func makeUIView(context: Context) -> UIView { UIView() }
+
+    func updateUIView(_ host: UIView, context: Context) {
+        guard active else { return }
+        reader.attach(to: host, index: index)
+    }
+}
+
+@MainActor final class ReaderSession: NSObject, ObservableObject, WKNavigationDelegate {
+    @Published var reading = false
+    private let browser = WKWebView()
+    private var section = 0
+    private var ready = false
+
+    override init() {
+        super.init()
+        browser.navigationDelegate = self
+        browser.scrollView.contentInsetAdjustmentBehavior = .never
+        browser.scrollView.bounces = false
+        browser.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        let handler = ReaderEvents()
+        handler.session = self
+        browser.configuration.userContentController.add(handler, name: "readerVisibility")
+        if let url = Bundle.main.url(forResource: "index", withExtension: "html") {
+            browser.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        }
+    }
+
+    func attach(to host: UIView, index: Int) {
+        if browser.superview !== host {
+            browser.removeFromSuperview()
+            browser.frame = host.bounds
+            host.addSubview(browser)
+        }
+        guard section != index else { return }
+        section = index
+        showSection()
+    }
+
+    private func showSection() {
+        guard ready else { return }
+        browser.evaluateJavaScript("window.selectSection?.(\(section))", completionHandler: nil)
+    }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            ready = true
+            showSection()
             Task {
                 let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "history-v2.json")
                 let saved = (try? String(contentsOf: file, encoding: .utf8)) ?? "[]"
@@ -46,18 +115,12 @@ struct LibraryView: UIViewRepresentable {
         }
     }
 
-    func makeCoordinator() -> Navigation { Navigation() }
 
-    func makeUIView(context: Context) -> WKWebView {
-        let view = WKWebView()
-        view.navigationDelegate = context.coordinator
-        view.scrollView.contentInsetAdjustmentBehavior = .never
-        view.scrollView.bounces = false
-        if let url = Bundle.main.url(forResource: "index", withExtension: "html") {
-            view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
-        }
-        return view
+@MainActor final class ReaderEvents: NSObject, WKScriptMessageHandler {
+    weak var session: ReaderSession?
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, let visible = message.body as? Bool else { return }
+        session?.reading = visible
     }
-
-    func updateUIView(_ view: WKWebView, context: Context) {}
 }

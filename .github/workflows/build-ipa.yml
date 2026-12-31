@@ -28,7 +28,13 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/latest.json" &&
+          if [[ "$RELEASE_TAG" == v1.1 ]]; then
+            git fetch --depth=1 origin refs/heads/transfer/ipa-11
+            git show "FETCH_HEAD:$IPA" > "$IPA"
+            echo "9e59e216cc943992bb01fb8957806f25450ba57d7e6dc45b9c71e0a775b98604  $IPA" | sha256sum -c -
+            unzip -tq "$IPA"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          elif gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/latest.json" &&
              python3 tools/pack.py "$RUNNER_TEMP/latest.json"; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
@@ -41,14 +47,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          cat > "$RUNNER_TEMP/notes.md" <<EOF
-          Datawhale 公众号阅读器，启动时自动检查公开订阅，新增正文保存在本机。订阅仅提供近期内容。
-          支持苹方排版、字号与行距调整、三种阅读主题、搜索、收藏和续读。
-
-          使用 iOS 27.0 SDK 构建，最低系统版本为 iOS 27.0。IPA 需自行签名后安装。
-
-          SHA-256 $(shasum -a 256 "$IPA" | cut -d ' ' -f1)
-          EOF
+          NOTES="releases/$GITHUB_REF_NAME.md"
+          if [[ -f "$NOTES" ]]; then
+            cp "$NOTES" "$RUNNER_TEMP/notes.md"
+          else
+            echo "下载 $IPA，自行签名后安装。最低系统版本为 iOS 27.0。" > "$RUNNER_TEMP/notes.md"
+          fi
+          printf '\n\nSHA-256 `%s`\n' "$(shasum -a 256 "$IPA" | cut -d ' ' -f1)" >> "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" "$IPA" --verify-tag --latest --title "datawhale $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
 
   build-ipa:
@@ -119,12 +124,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          cat > "$RUNNER_TEMP/notes.md" <<EOF
-          Datawhale 公众号阅读器，启动时自动检查公开订阅，新增正文保存在本机。订阅仅提供近期内容。
-          支持苹方排版、字号与行距调整、三种阅读主题、搜索、收藏和续读。
-
-          使用 iOS 27.0 SDK 构建，最低系统版本为 iOS 27.0。IPA 需自行签名后安装。
-
-          SHA-256 $(shasum -a 256 "$IPA" | cut -d ' ' -f1)
-          EOF
+          NOTES="releases/$GITHUB_REF_NAME.md"
+          if [[ -f "$NOTES" ]]; then
+            cp "$NOTES" "$RUNNER_TEMP/notes.md"
+          else
+            echo "下载 $IPA，自行签名后安装。最低系统版本为 iOS 27.0。" > "$RUNNER_TEMP/notes.md"
+          fi
+          printf '\n\nSHA-256 `%s`\n' "$(shasum -a 256 "$IPA" | cut -d ' ' -f1)" >> "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" "$IPA" --verify-tag --latest --title "datawhale $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
