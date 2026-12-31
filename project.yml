@@ -1,0 +1,34 @@
+name: DatawhaleReader
+options:
+  bundleIdPrefix: com.enterprise.datawhale
+  deploymentTarget:
+    iOS: "27.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SDKROOT: iphoneos
+    IPHONEOS_DEPLOYMENT_TARGET: "27.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: "YES"
+    # 构建提速：资源编译选「时间优先」、关闭无用产物（dSYM / 校验 / 资源符号生成）
+    ASSETCATALOG_COMPILER_OPTIMIZATION: time
+    ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS: "NO"
+    DEBUG_INFORMATION_FORMAT: dwarf
+    GCC_GENERATE_DEBUGGING_SYMBOLS: "NO"
+    VALIDATE_PRODUCT: "NO"
+targets:
+  DatawhaleReader:
+    type: application
+    platform: iOS
+    sources:
+      - path: DatawhaleReader
+    settings:
+      base:
+        INFOPLIST_FILE: DatawhaleReader/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: com.enterprise.datawhale.reader
+        PRODUCT_NAME: DatawhaleReader
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

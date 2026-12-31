@@ -1,0 +1,55 @@
+# Codemagic 云 Mac 构建（备用通道：GitHub Actions 排队或缺少 iOS 27 SDK 时可走这里）
+# 使用方式：用 GitHub 登录 https://codemagic.io ，添加本仓库，选择 codemagic.yaml 工作流直接 Start new build。
+workflows:
+  ios-ipa:
+    name: datawhale iOS IPA（无签名）
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+      vars:
+        XCODE_PROJECT: "DatawhaleReader.xcodeproj"
+        XCODE_SCHEME: "DatawhaleReader"
+    scripts:
+      - name: 安装 XcodeGen 并生成工程
+        script: |
+          set -e
+          XCVER="2.49.1"
+          curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/download/${XCVER}/xcodegen.zip" -o /tmp/xcodegen.zip
+          unzip -q -o /tmp/xcodegen.zip -d /tmp/xcodegen
+          sudo bash /tmp/xcodegen/xcodegen/install.sh /usr/local
+          xcodegen --version
+          xcodegen generate
+      - name: 编译并打包 IPA
+        script: |
+          set -e
+          xcodebuild -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CONFIGURATION_BUILD_DIR=build/Release-iphoneos \
+            build
+          /usr/libexec/PlistBuddy -c "Print :DTSDKName" build/Release-iphoneos/DatawhaleReader.app/Info.plist
+          mkdir -p build/ipa/Payload
+          cp -r build/Release-iphoneos/DatawhaleReader.app build/ipa/Payload/
+          cd build/ipa
+          rm -f datawhale.ipa datawhale-v1.0.0.ipa
+          zip -r -1 -q datawhale.ipa Payload
+          cp datawhale.ipa datawhale-v1.0.0.ipa
+          ls -lh datawhale.ipa datawhale-v1.0.0.ipa
+      - name: 可选：若已配置 GITHUB_TOKEN 则自动上传到 v1.0.0 Release
+        script: |
+          if [ -z "${GITHUB_TOKEN:-}" ]; then
+            echo "未配置 GITHUB_TOKEN，跳过上传；请从构建产物下载 datawhale-v1.0.0.ipa"
+            exit 0
+          fi
+          export GH_TOKEN="$GITHUB_TOKEN"
+          gh release upload v1.0.0 build/ipa/datawhale-v1.0.0.ipa --clobber --repo aapacee/DatawhaleReader \
+            || gh release create v1.0.0 build/ipa/datawhale-v1.0.0.ipa --repo aapacee/DatawhaleReader \
+                 --title "datawhale v1.0.0" --notes "iOS 27.0 SDK 构建的 datawhale 阅读器首个版本。"
+    artifacts:
+      - build/ipa/datawhale-v1.0.0.ipa
