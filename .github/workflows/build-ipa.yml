@@ -1,14 +1,11 @@
-name: Release iOS IPA
-
+name: Native tabs preview
 on:
   push:
-    tags: ['v*']
-
+    branches: [preview/native-11]
 permissions:
-  contents: write
-
+  contents: read
 jobs:
-  build-ipa:
+  native:
     runs-on: xcode-27
 
     steps:
@@ -20,19 +17,21 @@ jobs:
       - name: Build & Package IPA (swiftc + actool)
         run: |
           set -euo pipefail
-          for app in /Applications/Xcode*.app; do
+          for app in /Applications/Xcode_27.app /Applications/Xcode*.app; do
             export DEVELOPER_DIR="$app/Contents/Developer"
             if [[ "$(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || true)" == "27.0" ]]; then
               break
             fi
           done
-          xcodebuild -version
           SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
           SDK_VERSION=$(xcrun --sdk iphoneos --show-sdk-version)
           [[ "$SDK_VERSION" == "27.0" ]] || { ls /Applications; exit 1; }
           APP=build/DatawhaleReader.app
-          rm -rf build
           mkdir -p "$APP"
+          xcrun actool DatawhaleReader/Assets.xcassets --compile "$APP" \
+            --platform iphoneos --minimum-deployment-target 27.0 --target-device iphone \
+            --app-icon AppIcon --output-partial-info-plist build/actool.plist >/dev/null &
+          ICON_PID=$!
           xcrun swiftc -sdk "$SDK_PATH" \
             -target arm64-apple-ios27.0 \
             -swift-version 6 \
@@ -47,10 +46,8 @@ jobs:
           xcrun vtool -show-build "$APP/DatawhaleReader" | tee build/version.txt
           grep -Eq '^[[:space:]]*sdk[[:space:]]+27[.]0$' build/version.txt
           cp DatawhaleReader/Info.plist "$APP/Info.plist"
-          cp DatawhaleReader/Resources/* "$APP/"
-          xcrun actool DatawhaleReader/Assets.xcassets --compile "$APP" \
-            --platform iphoneos --minimum-deployment-target 27.0 --target-device iphone \
-            --app-icon AppIcon --output-partial-info-plist build/actool.plist >/dev/null
+
+          wait "$ICON_PID"
           /usr/libexec/PlistBuddy -c "Merge build/actool.plist" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Add :DTPlatformName string iphoneos" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Add :DTPlatformVersion string $SDK_VERSION" "$APP/Info.plist"
@@ -61,25 +58,10 @@ jobs:
           mkdir -p build/ipa/Payload
           mv "$APP" build/ipa/Payload/
           cd build/ipa
-          VERSION=$(plutil -extract CFBundleShortVersionString raw Payload/DatawhaleReader.app/Info.plist)
-          [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" == "v$VERSION" ]]
-          ASSET="datawhale-$VERSION.ipa"
-          zip -r -1 -q "$ASSET" Payload
-          unzip -tq "$ASSET"
-          echo "IPA=build/ipa/$ASSET" >> "$GITHUB_ENV"
-
-      - name: Publish verified IPA
-        if: github.ref_type == 'tag'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          cat > "$RUNNER_TEMP/notes.md" <<EOF
-          Datawhale 公众号阅读器，内置 20 篇文章。启动时自动检查公开订阅，新增正文保存在本机。订阅仅提供近期内容。
-          支持苹方排版、字号与行距调整、三种阅读主题、搜索、收藏和续读。
-
-          使用 iOS 27.0 SDK 构建，最低系统版本为 iOS 27.0。IPA 需自行签名后安装。
-
-          SHA-256 $(shasum -a 256 "$IPA" | cut -d ' ' -f1)
-          EOF
-          gh release create "$GITHUB_REF_NAME" "$IPA" --verify-tag --latest --title "datawhale $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+          zip -r -1 -q native.zip Payload
+      - uses: actions/upload-artifact@v6
+        with:
+          name: native-shell
+          path: build/ipa/native.zip
+          retention-days: 1
+          if-no-files-found: error
