@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-ipa:
-    runs-on: macos-26-intel
+    runs-on: xcode-27
 
     steps:
       - name: Checkout repository
@@ -21,8 +21,16 @@ jobs:
       - name: Build & Package IPA (swiftc + actool)
         run: |
           set -euo pipefail
+          for app in /Applications/Xcode*.app; do
+            export DEVELOPER_DIR="$app/Contents/Developer"
+            if [[ "$(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || true)" == "27.0" ]]; then
+              break
+            fi
+          done
+          xcodebuild -version
           SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
           SDK_VERSION=$(xcrun --sdk iphoneos --show-sdk-version)
+          [[ "$SDK_VERSION" == "27.0" ]] || { ls /Applications; exit 1; }
           APP=build/DatawhaleReader.app
           rm -rf build
           mkdir -p "$APP"
@@ -34,6 +42,8 @@ jobs:
             -O -whole-module-optimization \
             $(find DatawhaleReader -name '*.swift' | sort) \
             -o "$APP/DatawhaleReader"
+          xcrun vtool -show-build "$APP/DatawhaleReader" | tee build/version.txt
+          grep -Eq '^[[:space:]]*sdk[[:space:]]+27[.]0$' build/version.txt
           cp DatawhaleReader/Info.plist "$APP/Info.plist"
           cp DatawhaleReader/Resources/articles.json "$APP/articles.json"
           xcrun actool DatawhaleReader/Assets.xcassets --compile "$APP" \
@@ -55,21 +65,18 @@ jobs:
       - name: Publish Release to GitHub
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.1.0' }}
+        if: github.ref_type == 'tag'
         run: |
           set -euo pipefail
-          command -v gh >/dev/null 2>&1 || brew install gh
+          RELEASE_TAG="$GITHUB_REF_NAME"
           ASSET="build/ipa/datawhale-${RELEASE_TAG}.ipa"
           mv build/ipa/datawhale.ipa "$ASSET"
-          ls -lh "$ASSET"
+          unzip -tq "$ASSET"
+          shasum -a 256 "$ASSET" > "$RUNNER_TEMP/checksum"
           cat > "$RUNNER_TEMP/notes.md" <<EOF
-          ## ${RELEASE_TAG} 更新内容
-          - **补齐 12 月最新文章**：新增 Datawhale 公众号 12 月 14 日至 12 月 31 日的 20 篇最新文章（含 12 月 31 日《Kimi首个Flash模型发布，最新实测来了！》、12 月 30 日《日榜第一，北大重磅综述：万物皆可 Coding！》等），全文离线可读；文章库共 709 篇，新增「公众号文章」分类。
-          - **沉浸式阅读**：阅读页单击正文的文字、图片或空白处，顶栏的返回、分类标题、收藏、Aa、分享按钮与状态栏一起隐藏；再次单击恢复显示。
-          - **构建提速**：打包流程改为直接用 swiftc 编译源码、actool 编译图标资源并手工组装 IPA，省去 Xcode 遍历与 XcodeGen / xcodebuild 全流程。
+          使用 iOS 27.0 SDK 编译并核验可执行文件。最低系统版本为 iOS 27.0。
+          内置 709 篇离线文章，其中公众号 20 篇、官网 689 篇。
+          IPA 未使用分发证书签名，安装前需要自行签名。
+          SHA-256 $(cut -d ' ' -f1 "$RUNNER_TEMP/checksum")
           EOF
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" "$ASSET" --clobber
-          else
-            gh release create "$RELEASE_TAG" "$ASSET" --title "datawhale ${RELEASE_TAG}" --notes-file "$RUNNER_TEMP/notes.md"
-          fi
+          gh release create "$RELEASE_TAG" "$ASSET" --verify-tag --title "datawhale ${RELEASE_TAG}" --notes-file "$RUNNER_TEMP/notes.md"
