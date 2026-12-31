@@ -1,5 +1,5 @@
 import SwiftUI
-import WebKit
+@preconcurrency import WebKit
 
 @main
 struct DatawhaleReaderApp: App {
@@ -12,9 +12,9 @@ struct LibraryView: UIViewRepresentable {
     @MainActor final class Navigation: NSObject, WKNavigationDelegate {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             Task {
-                let file = URL.applicationSupportDirectory.appending(path: "history-v2.json")
+                let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "history-v2.json")
                 let saved = (try? String(contentsOf: file, encoding: .utf8)) ?? "[]"
-                func refresh(_ xml: String) async throws -> String? {
+                @MainActor func refresh(_ xml: String) async throws -> String? {
                     try await webView.callAsyncJavaScript(
                         "return updateFeed(historyJSON, sourceXML)",
                         arguments: ["historyJSON": saved, "sourceXML": xml],
