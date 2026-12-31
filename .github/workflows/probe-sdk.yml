@@ -1,0 +1,21 @@
+name: Probe Runner SDKs
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        os: [macos-latest, macos-27, macos-26, macos-26-arm64, macos-15, macos-15-intel, macos-14, macos-13]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: List Xcode and iOS SDKs
+        run: |
+          echo "runner=${{ matrix.os }}"
+          uname -a || true
+          ls -d /Applications/Xcode*.app 2>/dev/null || true
+          xcodebuild -version 2>/dev/null || true
+          xcodebuild -showsdks 2>/dev/null | grep -i iphoneos || true
