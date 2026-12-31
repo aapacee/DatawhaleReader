@@ -1,12 +1,12 @@
 name: Native tabs preview
 on:
   push:
-    branches: [preview/native-11-b, preview/native-11-c]
+    branches: [preview/native-11-intel]
 permissions:
   contents: read
 jobs:
   native:
-    runs-on: xcode-27
+    runs-on: macos-26-intel
 
     steps:
       - name: Checkout repository
@@ -17,15 +17,15 @@ jobs:
       - name: Build & Package IPA (swiftc + actool)
         run: |
           set -euo pipefail
-          for app in /Applications/Xcode_27.app /Applications/Xcode*.app; do
+          for app in /Applications/Xcode_26.5.app /Applications/Xcode.app /Applications/Xcode_26*.app; do
             export DEVELOPER_DIR="$app/Contents/Developer"
-            if [[ "$(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || true)" == "27.0" ]]; then
+            if [[ "$(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || true)" =~ ^26[.][1-9] ]]; then
               break
             fi
           done
           SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
           SDK_VERSION=$(xcrun --sdk iphoneos --show-sdk-version)
-          [[ "$SDK_VERSION" == "27.0" ]] || { ls /Applications; exit 1; }
+          [[ "$SDK_VERSION" =~ ^26[.][1-9] ]] || { ls /Applications; exit 1; }
           APP=build/DatawhaleReader.app
           mkdir -p "$APP"
           xcrun actool DatawhaleReader/Assets.xcassets --compile "$APP" \
@@ -44,7 +44,7 @@ jobs:
             exit 1
           }
           xcrun vtool -show-build "$APP/DatawhaleReader" | tee build/version.txt
-          grep -Eq '^[[:space:]]*sdk[[:space:]]+27[.]0$' build/version.txt
+          grep -Eq '^[[:space:]]*sdk[[:space:]]+26[.][1-9][0-9]*([.][0-9]+)?$' build/version.txt
           cp DatawhaleReader/Info.plist "$APP/Info.plist"
 
           wait "$ICON_PID"
