@@ -26,9 +26,9 @@ targets:
     settings:
       base:
         INFOPLIST_FILE: DatawhaleReader/Info.plist
-        PRODUCT_BUNDLE_IDENTIFIER: com.enterprise.datawhale.reader.preview
+        PRODUCT_BUNDLE_IDENTIFIER: com.enterprise.datawhale.reader
         PRODUCT_NAME: DatawhaleReader
-        MARKETING_VERSION: "2.0.0"
-        CURRENT_PROJECT_VERSION: "4"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "5"
         CODE_SIGN_STYLE: Automatic
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

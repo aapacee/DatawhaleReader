@@ -1,12 +1,11 @@
-name: Reader 2 Preview
+name: Release iOS IPA
 
 on:
-  workflow_dispatch:
   push:
-    branches: ['preview/reader-2']
+    tags: ['v*']
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-ipa:
@@ -62,13 +61,25 @@ jobs:
           mkdir -p build/ipa/Payload
           mv "$APP" build/ipa/Payload/
           cd build/ipa
-          zip -r -1 -q datawhale.ipa Payload
-          ls -lh datawhale.ipa
+          VERSION=$(plutil -extract CFBundleShortVersionString raw Payload/DatawhaleReader.app/Info.plist)
+          [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" == "v$VERSION" ]]
+          ASSET="datawhale-$VERSION.ipa"
+          zip -r -1 -q "$ASSET" Payload
+          unzip -tq "$ASSET"
+          echo "IPA=build/ipa/$ASSET" >> "$GITHUB_ENV"
 
-      - name: Upload preview only
-        uses: actions/upload-artifact@v6
-        with:
-          name: Datawhale-2-preview
-          path: build/ipa/datawhale.ipa
-          retention-days: 7
-          if-no-files-found: error
+      - name: Publish verified IPA
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Datawhale 公众号阅读器，内置 20 篇文章。启动时自动检查公开订阅，新增正文保存在本机。订阅仅提供近期内容。
+          支持苹方排版、字号与行距调整、三种阅读主题、搜索、收藏和续读。
+
+          使用 iOS 27.0 SDK 构建，最低系统版本为 iOS 27.0。IPA 需自行签名后安装。
+
+          SHA-256 $(shasum -a 256 "$IPA" | cut -d ' ' -f1)
+          EOF
+          gh release create "$GITHUB_REF_NAME" "$IPA" --verify-tag --latest --title "datawhale $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
