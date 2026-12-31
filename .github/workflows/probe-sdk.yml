@@ -5,7 +5,7 @@ on:
 
 jobs:
   probe:
-    runs-on: xcode-27
+    runs-on: xcode-27-arm64
     steps:
       - name: List Xcode and iOS SDKs
         run: |

@@ -22,7 +22,7 @@ struct ArticleWebView: UIViewRepresentable {
             }
             let scheme = (url.scheme ?? "").lowercased()
             if scheme == "http" || scheme == "https" || scheme == "mailto" {
-                await UIApplication.shared.open(url)
+                UIApplication.shared.open(url, options: [:], completionHandler: nil)
             }
             return .cancel
         }

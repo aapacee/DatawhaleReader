@@ -60,7 +60,7 @@ final class ArticleStore: @unchecked Sendable {
     }
 
     func filtered(type: String?, query: String, sort: ArticleSort) -> [Article] {
-        let tokens = query.lowercased().split(whereSeparator: { $0 == " " || $0 == "\u{3000}" }).map(String.init)
+        let tokens = query.lowercased().split(whereSeparator: { $0 == " " || $0 == "\u{3000}" }).map { String($0) }
         var result: [Article]
         if let type {
             result = articles.filter { $0.type == type }
