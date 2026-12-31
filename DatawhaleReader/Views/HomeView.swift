@@ -196,7 +196,7 @@ struct HomeView: View {
             Text("已收录 Datawhale 官方文章 \(store.articles.count) 篇")
                 .font(.pingFang(12, weight: .medium))
                 .foregroundStyle(.secondary)
-            Text("数据来源：datawhale.cn · 更新于 \(String(store.generatedAt.prefix(10)))")
+            Text("数据来源：Datawhale 官网与微信公众号 · 更新于 \(String(store.generatedAt.prefix(10)))")
                 .font(.pingFang(11))
                 .foregroundStyle(.tertiary)
         }

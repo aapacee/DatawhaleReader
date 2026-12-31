@@ -18,6 +18,8 @@ import re
 import sys
 from datetime import datetime
 
+from wechat_rss import parse_feed as parse_wechat_feed
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE = os.path.join(ROOT, "tools", "cache")
 CONTENT = os.path.join(CACHE, "content")
@@ -35,9 +37,10 @@ CATEGORY_NAMES = {
     "AI_NEWS": "AI新闻早知道",
     "AI_X_UNIVERSITY": "AI+X高校行",
     "COMMUNITY_STORY": "社区故事",
+    "WECHAT": "公众号文章",
 }
 CATEGORY_ORDER = [
-    "COMPREHENSIVE", "AI_NEWS", "AI_X_UNIVERSITY", "COMMUNITY_STORY",
+    "WECHAT", "COMPREHENSIVE", "AI_NEWS", "AI_X_UNIVERSITY", "COMMUNITY_STORY",
     "DEEPSEEK", "TEENAGER_AI", "HOT", "REAL_STUFF", "ACTIVITY", "COMPETITION", "JOB_HUNT",
 ]
 
@@ -422,11 +425,15 @@ def clean_text(value: str | None) -> str:
     return re.sub(r"\s+", " ", (value or "")).strip()
 
 
+def normalize_title(title: str) -> str:
+    return re.sub(r"[\s\W_]+", "", title or "")
+
+
 def main() -> int:
     rows = json.load(open(os.path.join(CACHE, "list.json"), encoding="utf-8"))
     articles = []
     missing = []
-    for rank, r in enumerate(rows):
+    for r in rows:
         aid = int(r["id"])
         body, words = load_body(aid, r.get("editorType") or "")
         if not body:
@@ -450,8 +457,24 @@ def main() -> int:
             "wordCount": words,
             "readMinutes": read_minutes,
             "stickyPrior": int(r.get("stickyPrior") or 0),
-            "rank": rank,
+            "rank": 0,
         })
+    # 合并公众号最新文章（Wechat2RSS 镜像，含全文），与官网文章按标题去重
+    wechat_path = os.path.join(CACHE, "wechat_feed.xml")
+    wechat: list[dict] = []
+    if os.path.exists(wechat_path):
+        seen = {normalize_title(a["title"]) for a in articles}
+        for item in parse_wechat_feed(wechat_path):
+            key = normalize_title(item["title"])
+            if key in seen:
+                continue
+            seen.add(key)
+            item.pop("_mid", None)
+            wechat.append(item)
+    # 公众号最新文章排在推荐排序最前面，官网文章顺序顺延
+    articles = wechat + articles
+    for idx, article in enumerate(articles):
+        article["rank"] = idx
     counts: dict[str, int] = {}
     for a in articles:
         counts[a["type"]] = counts.get(a["type"], 0) + 1
@@ -461,7 +484,7 @@ def main() -> int:
     ]
     payload = {
         "generatedAt": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
-        "source": "https://www.datawhale.cn",
+        "source": "https://www.datawhale.cn + 微信公众号 Datawhale",
         "count": len(articles),
         "categories": categories,
         "articles": articles,
@@ -471,7 +494,7 @@ def main() -> int:
         json.dump(payload, fh, ensure_ascii=False, separators=(",", ":"))
     size = os.path.getsize(OUTPUT) / 1024 / 1024
     print(f"已生成 {OUTPUT}")
-    print(f"文章 {len(articles)} 篇，分类 {[(c['name'], c['count']) for c in categories]}")
+    print(f"文章 {len(articles)} 篇（官网 {len(articles) - len(wechat)} + 公众号 {len(wechat)}），分类 {[(c['name'], c['count']) for c in categories]}")
     print(f"JSON 体积 {size:.2f} MB；无正文 {len(missing)} 篇 {missing[:10]}")
     return 0
 

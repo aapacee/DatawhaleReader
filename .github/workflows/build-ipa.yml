@@ -16,110 +16,60 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Select newest Xcode (prefer iOS 27 SDK)
-        id: xcode
+      # 极致压缩流程：不装 XcodeGen、不生成 .xcodeproj、不跑 xcodebuild，
+      # 直接用 swiftc 编译全部 Swift 源码，actool 编译图标资源，手工组装 .app 后 zip -1 打包。
+      - name: Build & Package IPA (swiftc + actool)
         run: |
           set -euo pipefail
-          echo "== Installed Xcode =="
-          ls -d /Applications/Xcode*.app 2>/dev/null || true
-          BEST=""
-          BEST_SDK=""
-          BEST_VER=""
-          for app in /Applications/Xcode*.app; do
-            [ -d "$app/Contents/Developer" ] || continue
-            ver=$(DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -version 2>/dev/null | head -1 || true)
-            sdk=$(DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -showsdks 2>/dev/null | awk '/iphoneos/ {print $NF}' | sort -V | tail -1 || true)
-            echo "$(basename "$app"): ${ver:-unknown} | iphoneos SDK: ${sdk:-none}"
-            if [ -n "$sdk" ] && { [ -z "$BEST_SDK" ] || [ "$(printf '%s\n%s\n' "$BEST_SDK" "$sdk" | sort -V | tail -1)" = "$sdk" ]; }; then
-              BEST="$app/Contents/Developer"
-              BEST_SDK="$sdk"
-              BEST_VER="$ver"
-            fi
-          done
-          if [ -z "$BEST" ]; then
-            echo "::error::No Xcode with iphoneos SDK found on this runner"
-            exit 1
-          fi
-          sudo xcode-select -s "$BEST"
-          echo "Selected Xcode: $BEST_VER (SDK $BEST_SDK)"
-          echo "sdk_version=$BEST_SDK" >> "$GITHUB_OUTPUT"
-
-      - name: Install XcodeGen (direct binary, no brew)
-        run: |
-          set -euo pipefail
-          XCVER="2.49.1"
-          curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/download/${XCVER}/xcodegen.zip" -o "$RUNNER_TEMP/xcodegen.zip"
-          unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
-          sudo bash "$RUNNER_TEMP/xcodegen/xcodegen/install.sh" /usr/local
-          xcodegen --version
-
-      - name: Generate Xcode project
-        run: xcodegen generate
-
-      - name: Build Unsigned IPA (iOS 27.0 deployment target)
-        run: |
-          set -euo pipefail
-          xcodebuild -project DatawhaleReader.xcodeproj \
-            -scheme DatawhaleReader \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            CONFIGURATION_BUILD_DIR=build/Release-iphoneos \
-            build
-          APP="build/Release-iphoneos/DatawhaleReader.app"
-          DTSDK=$(/usr/libexec/PlistBuddy -c "Print :DTSDKName" "$APP/Info.plist")
-          MIN=$(/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$APP/Info.plist")
-          NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "$APP/Info.plist")
-          echo "Built SDK (DTSDKName): $DTSDK"
-          echo "MinimumOSVersion: $MIN"
-          echo "CFBundleDisplayName: $NAME"
-          echo "xcodebuild -version: $(xcodebuild -version | tr '\n' ' ')"
-          if [ "$MIN" != "27.0" ]; then
-            echo "::error::MinimumOSVersion is $MIN (expected 27.0)"
-            exit 1
-          fi
-          case "$DTSDK" in
-            iphoneos27.*) echo "OK: built with iOS 27 SDK ($DTSDK)" ;;
-            *) echo "NOTE: runner's newest SDK is $DTSDK; iOS 27.0 target built with deployment target 27.0 (same as LifeweekReader releases)" ;;
-          esac
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+          SDK_VERSION=$(xcrun --sdk iphoneos --show-sdk-version)
+          APP=build/DatawhaleReader.app
+          rm -rf build
+          mkdir -p "$APP"
+          xcrun swiftc -sdk "$SDK_PATH" \
+            -target arm64-apple-ios27.0 \
+            -swift-version 6 \
+            -parse-as-library \
+            -module-name DatawhaleReader \
+            -O -whole-module-optimization \
+            $(find DatawhaleReader -name '*.swift' | sort) \
+            -o "$APP/DatawhaleReader"
+          cp DatawhaleReader/Info.plist "$APP/Info.plist"
+          cp DatawhaleReader/Resources/articles.json "$APP/articles.json"
+          xcrun actool DatawhaleReader/Assets.xcassets --compile "$APP" \
+            --platform iphoneos --minimum-deployment-target 27.0 --target-device iphone \
+            --app-icon AppIcon --output-partial-info-plist build/actool.plist >/dev/null
+          /usr/libexec/PlistBuddy -c "Merge build/actool.plist" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :DTPlatformName string iphoneos" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :DTPlatformVersion string $SDK_VERSION" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :DTSDKName string iphoneos$SDK_VERSION" "$APP/Info.plist"
+          echo "Xcode SDK: iphoneos$SDK_VERSION (deployment target 27.0)"
+          echo "MinimumOSVersion: $(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist")"
+          echo "CFBundleDisplayName: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP/Info.plist")"
           mkdir -p build/ipa/Payload
-          rm -rf build/ipa/Payload/DatawhaleReader.app
-          cp -R "$APP" build/ipa/Payload/
+          mv "$APP" build/ipa/Payload/
           cd build/ipa
-          rm -f datawhale.ipa datawhale-v1.0.0.ipa
           zip -r -1 -q datawhale.ipa Payload
-          cp datawhale.ipa datawhale-v1.0.0.ipa
-          ls -lh datawhale.ipa datawhale-v1.0.0.ipa
-
-      - name: Upload IPA Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: datawhale-IPA
-          path: build/ipa/datawhale-v1.0.0.ipa
+          ls -lh datawhale.ipa
 
       - name: Publish Release to GitHub
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.1.0' }}
         run: |
           set -euo pipefail
           command -v gh >/dev/null 2>&1 || brew install gh
-          TAG="v1.0.0"
-          ASSET="build/ipa/datawhale-${TAG}.ipa"
+          ASSET="build/ipa/datawhale-${RELEASE_TAG}.ipa"
+          mv build/ipa/datawhale.ipa "$ASSET"
           ls -lh "$ASSET"
-          cat > "$RUNNER_TEMP/notes.md" <<'EOF'
-          ## datawhale v1.0.0 更新内容
-          - **完整文章库**：内置 Datawhale 官方 689 篇资讯文章（综合、AI新闻早知道、AI+X高校行、社区故事、DeepSeek微学习、青少年AI），每篇都有标题、作者、封面与完整正文，离线即可阅读。
-          - **苹方排版**：App 界面与阅读页统一使用苹果苹方（PingFang SC）字体；阅读页提供纸感 / 白色 / 夜间三种主题，字号 15–24 pt 可调，偏好自动记忆。
-          - **应用图标与名称**：App 名为 datawhale，图标取自 Datawhale 公众号头像里的那条鲸鱼。
-          - **首页体验**：分类筛选、关键词搜索（标题 / 作者 / 分类）、推荐 / 最新 / 最早三种排序；置顶文章带角标；点开文章直接在 App 内阅读，不跳转浏览器。
-          - **收藏与分享**：阅读页右上角书签一键收藏，收藏页支持左滑取消；支持系统分享面板与在 datawhale.cn 查看原文。
-          - **构建目标**：iOS 27.0（MinimumOSVersion 27.0，Release 无签名 IPA），iOS 27 以下设备无法安装。
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          ## ${RELEASE_TAG} 更新内容
+          - **补齐 12 月最新文章**：新增 Datawhale 公众号 12 月 14 日至 12 月 31 日的 20 篇最新文章（含 12 月 31 日《Kimi首个Flash模型发布，最新实测来了！》、12 月 30 日《日榜第一，北大重磅综述：万物皆可 Coding！》等），全文离线可读；文章库共 709 篇，新增「公众号文章」分类。
+          - **沉浸式阅读**：阅读页单击正文的文字、图片或空白处，顶栏的返回、分类标题、收藏、Aa、分享按钮与状态栏一起隐藏；再次单击恢复显示。
+          - **构建提速**：打包流程改为直接用 swiftc 编译源码、actool 编译图标资源并手工组装 IPA，省去 Xcode 遍历与 XcodeGen / xcodebuild 全流程。
           EOF
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ASSET" --clobber
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$ASSET" --clobber
           else
-            gh release create "$TAG" "$ASSET" --title "datawhale v1.0.0" --notes-file "$RUNNER_TEMP/notes.md"
+            gh release create "$RELEASE_TAG" "$ASSET" --title "datawhale ${RELEASE_TAG}" --notes-file "$RUNNER_TEMP/notes.md"
           fi

@@ -37,7 +37,7 @@ enum ArticleHTMLBuilder {
           </section>
           <footer class="foot">
             <div class="foot-line">· 完 ·</div>
-            <div class="foot-source">内容来自 Datawhale 官方资讯 · datawhale.cn</div>
+            <div class="foot-source">内容来自 Datawhale 官方资讯</div>
           </footer>
         </article>
         <script>

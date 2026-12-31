@@ -8,9 +8,17 @@ struct ArticleDetailView: View {
     @AppStorage("readerFontSize") private var fontSize: Double = ReaderDefaults.fontSize
     @AppStorage("readerTheme") private var themeRaw: String = ReaderDefaults.theme.rawValue
     @State private var showSettings = false
+    /// 沉浸式阅读：单击正文隐藏顶栏与状态栏，再单击恢复
+    @State private var isImmersive = false
 
     private var theme: ReaderTheme { ReaderTheme(rawValue: themeRaw) ?? .paper }
     private var isFavorite: Bool { store.isFavorite(article.id) }
+
+    private func toggleChrome() {
+        withAnimation(.easeInOut(duration: 0.22)) {
+            isImmersive.toggle()
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -19,15 +27,19 @@ struct ArticleDetailView: View {
                 articleID: article.id,
                 html: ArticleHTMLBuilder.document(article: article, fontSize: fontSize, theme: theme),
                 fontSize: fontSize,
-                theme: theme
+                theme: theme,
+                onToggleChrome: toggleChrome
             )
             .ignoresSafeArea(edges: .bottom)
         }
         .navigationTitle(article.category)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(theme.backgroundColor, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarBackground(isImmersive ? .hidden : .visible, for: .navigationBar)
         .toolbarColorScheme(theme.isDark ? .dark : .light, for: .navigationBar)
+        .toolbar(isImmersive ? .hidden : .visible, for: .navigationBar)
+        .statusBarHidden(isImmersive)
+        .persistentSystemOverlays(isImmersive ? .hidden : .automatic)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
@@ -129,7 +141,7 @@ struct ReaderSettingsSheet: View {
                 Link(destination: url) {
                     HStack(spacing: 6) {
                         Image(systemName: "safari")
-                        Text("在 datawhale.cn 查看原文")
+                        Text(article.url.contains("mp.weixin.qq.com") ? "在微信公众平台查看原文" : "在 datawhale.cn 查看原文")
                     }
                     .font(.pingFang(14, weight: .medium))
                     .foregroundStyle(Brand.blue)
