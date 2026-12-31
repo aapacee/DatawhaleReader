@@ -8,7 +8,52 @@ permissions:
   contents: write
 
 jobs:
+  quick:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.reuse.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Check tag and app version
+        run: |
+          VERSION=$(python3 -c 'import plistlib; print(plistlib.load(open("DatawhaleReader/Info.plist","rb"))["CFBundleShortVersionString"])')
+          test "v$VERSION" = "$GITHUB_REF_NAME"
+          echo "IPA=datawhale-$VERSION.ipa" >> "$GITHUB_ENV"
+      - name: Reuse verified native build for resource-only updates
+        id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/latest.json" &&
+             python3 tools/pack.py "$RUNNER_TEMP/latest.json"; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Rebuilding with Xcode 27.0"
+          fi
+
+      - name: Publish verified IPA
+        if: steps.reuse.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Datawhale 公众号阅读器，启动时自动检查公开订阅，新增正文保存在本机。订阅仅提供近期内容。
+          支持苹方排版、字号与行距调整、三种阅读主题、搜索、收藏和续读。
+
+          使用 iOS 27.0 SDK 构建，最低系统版本为 iOS 27.0。IPA 需自行签名后安装。
+
+          SHA-256 $(shasum -a 256 "$IPA" | cut -d ' ' -f1)
+          EOF
+          gh release create "$GITHUB_REF_NAME" "$IPA" --verify-tag --latest --title "datawhale $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+
   build-ipa:
+    needs: quick
+    if: needs.quick.outputs.ready != 'true'
     runs-on: xcode-27
 
     steps:
@@ -20,19 +65,21 @@ jobs:
       - name: Build & Package IPA (swiftc + actool)
         run: |
           set -euo pipefail
-          for app in /Applications/Xcode*.app; do
+          for app in /Applications/Xcode_27.app /Applications/Xcode*.app; do
             export DEVELOPER_DIR="$app/Contents/Developer"
             if [[ "$(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || true)" == "27.0" ]]; then
               break
             fi
           done
-          xcodebuild -version
           SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
           SDK_VERSION=$(xcrun --sdk iphoneos --show-sdk-version)
           [[ "$SDK_VERSION" == "27.0" ]] || { ls /Applications; exit 1; }
           APP=build/DatawhaleReader.app
-          rm -rf build
           mkdir -p "$APP"
+          xcrun actool DatawhaleReader/Assets.xcassets --compile "$APP" \
+            --platform iphoneos --minimum-deployment-target 27.0 --target-device iphone \
+            --app-icon AppIcon --output-partial-info-plist build/actool.plist >/dev/null &
+          ICON_PID=$!
           xcrun swiftc -sdk "$SDK_PATH" \
             -target arm64-apple-ios27.0 \
             -swift-version 6 \
@@ -48,9 +95,7 @@ jobs:
           grep -Eq '^[[:space:]]*sdk[[:space:]]+27[.]0$' build/version.txt
           cp DatawhaleReader/Info.plist "$APP/Info.plist"
           cp DatawhaleReader/Resources/* "$APP/"
-          xcrun actool DatawhaleReader/Assets.xcassets --compile "$APP" \
-            --platform iphoneos --minimum-deployment-target 27.0 --target-device iphone \
-            --app-icon AppIcon --output-partial-info-plist build/actool.plist >/dev/null
+          wait "$ICON_PID"
           /usr/libexec/PlistBuddy -c "Merge build/actool.plist" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Add :DTPlatformName string iphoneos" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Add :DTPlatformVersion string $SDK_VERSION" "$APP/Info.plist"
@@ -75,7 +120,7 @@ jobs:
         run: |
           set -euo pipefail
           cat > "$RUNNER_TEMP/notes.md" <<EOF
-          Datawhale 公众号阅读器，内置 20 篇文章。启动时自动检查公开订阅，新增正文保存在本机。订阅仅提供近期内容。
+          Datawhale 公众号阅读器，启动时自动检查公开订阅，新增正文保存在本机。订阅仅提供近期内容。
           支持苹方排版、字号与行距调整、三种阅读主题、搜索、收藏和续读。
 
           使用 iOS 27.0 SDK 构建，最低系统版本为 iOS 27.0。IPA 需自行签名后安装。
