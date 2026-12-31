@@ -42,12 +42,10 @@ extension Font {
 
     static func pingFangName(for weight: UIFont.Weight) -> String {
         switch weight {
-        case .semibold, .bold, .heavy, .black:
+        case .semibold, .bold:
             return "PingFangSC-Semibold"
         case .medium:
             return "PingFangSC-Medium"
-        case .light, .ultralight, .thin:
-            return "PingFangSC-Light"
         default:
             return "PingFangSC-Regular"
         }
