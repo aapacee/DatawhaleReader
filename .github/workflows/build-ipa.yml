@@ -1,68 +1,25 @@
-name: Native tabs preview
+name: Verify and transfer native compiler output
 on:
   push:
-    branches: [preview/native-11-intel]
+    branches: [preview/transfer-native-11]
 permissions:
-  contents: read
+  actions: write
+  contents: write
 jobs:
-  native:
-    runs-on: macos-26-intel
-
+  transfer:
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      # 极致压缩流程：不装 XcodeGen、不生成 .xcodeproj、不跑 xcodebuild，
-      # 直接用 swiftc 编译全部 Swift 源码，actool 编译图标资源，手工组装 .app 后 zip -1 打包。
-      - name: Build & Package IPA (swiftc + actool)
+      - uses: actions/checkout@v5
+      - name: Verify native-only archive
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for app in /Applications/Xcode_26.5.app /Applications/Xcode.app /Applications/Xcode_26*.app; do
-            export DEVELOPER_DIR="$app/Contents/Developer"
-            if [[ "$(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || true)" =~ ^26[.][1-9] ]]; then
-              break
-            fi
-          done
-          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
-          SDK_VERSION=$(xcrun --sdk iphoneos --show-sdk-version)
-          [[ "$SDK_VERSION" =~ ^26[.][1-9] ]] || { ls /Applications; exit 1; }
-          APP=build/DatawhaleReader.app
-          mkdir -p "$APP"
-          xcrun actool DatawhaleReader/Assets.xcassets --compile "$APP" \
-            --platform iphoneos --minimum-deployment-target 27.0 --target-device iphone \
-            --app-icon AppIcon --output-partial-info-plist build/actool.plist >/dev/null &
-          ICON_PID=$!
-          xcrun swiftc -sdk "$SDK_PATH" \
-            -target arm64-apple-ios27.0 \
-            -swift-version 6 \
-            -parse-as-library \
-            -module-name DatawhaleReader \
-            -O -whole-module-optimization \
-            $(find DatawhaleReader -name '*.swift' | sort) \
-            -o "$APP/DatawhaleReader" 2>&1 | tee build/compile.log || {
-            grep 'error:' build/compile.log | head -10 | while read -r line; do echo "::error::$line"; done
-            exit 1
-          }
-          xcrun vtool -show-build "$APP/DatawhaleReader" | tee build/version.txt
-          grep -Eq '^[[:space:]]*sdk[[:space:]]+26[.][1-9][0-9]*([.][0-9]+)?$' build/version.txt
-          cp DatawhaleReader/Info.plist "$APP/Info.plist"
-
-          wait "$ICON_PID"
-          /usr/libexec/PlistBuddy -c "Merge build/actool.plist" "$APP/Info.plist"
-          /usr/libexec/PlistBuddy -c "Add :DTPlatformName string iphoneos" "$APP/Info.plist"
-          /usr/libexec/PlistBuddy -c "Add :DTPlatformVersion string $SDK_VERSION" "$APP/Info.plist"
-          /usr/libexec/PlistBuddy -c "Add :DTSDKName string iphoneos$SDK_VERSION" "$APP/Info.plist"
-          echo "Xcode SDK: iphoneos$SDK_VERSION (deployment target 27.0)"
-          echo "MinimumOSVersion: $(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist")"
-          echo "CFBundleDisplayName: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP/Info.plist")"
-          mkdir -p build/ipa/Payload
-          mv "$APP" build/ipa/Payload/
-          cd build/ipa
-          zip -r -1 -q native.zip Payload
-      - uses: actions/upload-artifact@v6
-        with:
-          name: native-shell
-          path: build/ipa/native.zip
-          retention-days: 1
-          if-no-files-found: error
-
+          gh run cancel 53036916383 || true
+          gh run cancel 53038183641 || true
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18360066467/zip > native-build.zip
+          echo "54fcee1e5355ac7f575eb577952a31e2789d630d93ca3f2cc29aa2f5799f9c97  native-build.zip" | sha256sum -c -
+          unzip -tq native-build.zip
+          git add native-build.zip
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Temporary native build output for local packaging"
+          git push origin HEAD:refs/heads/preview/native-11-output
