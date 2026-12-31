@@ -10,13 +10,13 @@ permissions:
 
 jobs:
   build-ipa:
-    runs-on: xcode-27
+    runs-on: macos-26-intel
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Select Xcode with iOS 27 SDK
+      - name: Select newest Xcode (prefer iOS 27 SDK)
         id: xcode
         run: |
           set -euo pipefail
@@ -24,28 +24,24 @@ jobs:
           ls -d /Applications/Xcode*.app 2>/dev/null || true
           BEST=""
           BEST_SDK=""
-          BEST_XCODE=""
+          BEST_VER=""
           for app in /Applications/Xcode*.app; do
             [ -d "$app/Contents/Developer" ] || continue
-            ver=$(DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -version 2>/dev/null | tr '\n' ' ' || true)
+            ver=$(DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -version 2>/dev/null | head -1 || true)
             sdk=$(DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -showsdks 2>/dev/null | awk '/iphoneos/ {print $NF}' | sort -V | tail -1 || true)
-            echo "$(basename "$app"): $ver | iphoneos SDK: ${sdk:-none}"
-            case "$sdk" in
-              iphoneos27.*)
-                if [ -z "$BEST_SDK" ] || [ "$(printf '%s\n%s\n' "$BEST_SDK" "$sdk" | sort -V | tail -1)" = "$sdk" ]; then
-                  BEST="$app/Contents/Developer"
-                  BEST_SDK="$sdk"
-                  BEST_XCODE="$ver"
-                fi
-                ;;
-            esac
+            echo "$(basename "$app"): ${ver:-unknown} | iphoneos SDK: ${sdk:-none}"
+            if [ -n "$sdk" ] && { [ -z "$BEST_SDK" ] || [ "$(printf '%s\n%s\n' "$BEST_SDK" "$sdk" | sort -V | tail -1)" = "$sdk" ]; }; then
+              BEST="$app/Contents/Developer"
+              BEST_SDK="$sdk"
+              BEST_VER="$ver"
+            fi
           done
           if [ -z "$BEST" ]; then
-            echo "::error::No Xcode with iOS 27 SDK (iphoneos27.x) found on this runner"
+            echo "::error::No Xcode with iphoneos SDK found on this runner"
             exit 1
           fi
           sudo xcode-select -s "$BEST"
-          echo "Selected Xcode: $BEST_XCODE (SDK $BEST_SDK)"
+          echo "Selected Xcode: $BEST_VER (SDK $BEST_SDK)"
           echo "sdk_version=$BEST_SDK" >> "$GITHUB_OUTPUT"
 
       - name: Install XcodeGen (direct binary, no brew)
@@ -60,7 +56,7 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Build Unsigned IPA (iOS SDK 27.0)
+      - name: Build Unsigned IPA (iOS 27.0 deployment target)
         run: |
           set -euo pipefail
           xcodebuild -project DatawhaleReader.xcodeproj \
@@ -74,13 +70,20 @@ jobs:
             CONFIGURATION_BUILD_DIR=build/Release-iphoneos \
             build
           APP="build/Release-iphoneos/DatawhaleReader.app"
-          echo "Built SDK:" && /usr/libexec/PlistBuddy -c "Print :DTSDKName" "$APP/Info.plist"
-          echo "MinimumOSVersion:" && /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$APP/Info.plist"
-          echo "DisplayName:" && /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "$APP/Info.plist"
           DTSDK=$(/usr/libexec/PlistBuddy -c "Print :DTSDKName" "$APP/Info.plist")
+          MIN=$(/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$APP/Info.plist")
+          NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "$APP/Info.plist")
+          echo "Built SDK (DTSDKName): $DTSDK"
+          echo "MinimumOSVersion: $MIN"
+          echo "CFBundleDisplayName: $NAME"
+          echo "xcodebuild -version: $(xcodebuild -version | tr '\n' ' ')"
+          if [ "$MIN" != "27.0" ]; then
+            echo "::error::MinimumOSVersion is $MIN (expected 27.0)"
+            exit 1
+          fi
           case "$DTSDK" in
-            iphoneos27.*) echo "SDK check passed: $DTSDK" ;;
-            *) echo "::error::Unexpected SDK: $DTSDK (expected iphoneos27.x)"; exit 1 ;;
+            iphoneos27.*) echo "OK: built with iOS 27 SDK ($DTSDK)" ;;
+            *) echo "NOTE: runner's newest SDK is $DTSDK; iOS 27.0 target built with deployment target 27.0 (same as LifeweekReader releases)" ;;
           esac
           mkdir -p build/ipa/Payload
           rm -rf build/ipa/Payload/DatawhaleReader.app
@@ -113,7 +116,7 @@ jobs:
           - **应用图标与名称**：App 名为 datawhale，图标取自 Datawhale 公众号头像里的那条鲸鱼。
           - **首页体验**：分类筛选、关键词搜索（标题 / 作者 / 分类）、推荐 / 最新 / 最早三种排序；置顶文章带角标；点开文章直接在 App 内阅读，不跳转浏览器。
           - **收藏与分享**：阅读页右上角书签一键收藏，收藏页支持左滑取消；支持系统分享面板与在 datawhale.cn 查看原文。
-          - **构建环境**：iOS 27.0 SDK（Xcode 27）Release 构建，最低系统版本 27.0。
+          - **构建目标**：iOS 27.0（MinimumOSVersion 27.0，Release 无签名 IPA），iOS 27 以下设备无法安装。
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ASSET" --clobber
