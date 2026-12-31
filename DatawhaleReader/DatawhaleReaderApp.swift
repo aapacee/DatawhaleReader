@@ -19,11 +19,22 @@ struct LibraryView: View {
             Tab("足迹", systemImage: "clock", value: 2) { page(2) }
             Tab("搜索", systemImage: "magnifyingglass", value: 3) { page(3) }
         }
+        .preferredColorScheme(reader.night ? .dark : .light)
     }
 
     private func page(_ index: Int) -> some View {
-        ReaderHost(reader: reader, index: index, active: selection == index)
-            .toolbar(reader.reading ? .hidden : .visible, for: .tabBar)
+        GeometryReader { layout in
+            ReaderHost(reader: reader, index: index, active: selection == index,
+                       insets: layout.safeAreaInsets)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea(.container, edges: .vertical)
+        }
+        .background(LinearGradient(
+            colors: reader.night
+                ? [Color(red: 0.14, green: 0.22, blue: 0.32), Color(red: 0.06, green: 0.09, blue: 0.13)]
+                : [Color(red: 0.83, green: 0.90, blue: 0.98), Color(red: 0.86, green: 0.91, blue: 0.94)],
+            startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+        .toolbar(reader.reading ? .hidden : .visible, for: .tabBar)
     }
 }
 
@@ -32,17 +43,21 @@ struct ReaderHost: UIViewRepresentable {
     let reader: ReaderSession
     let index: Int
     let active: Bool
+    let insets: EdgeInsets
 
     func makeUIView(context: Context) -> UIView { UIView() }
 
     func updateUIView(_ host: UIView, context: Context) {
         guard active else { return }
-        reader.attach(to: host, index: index)
+        reader.attach(to: host, index: index, insets: insets)
     }
 }
 
 @MainActor final class ReaderSession: NSObject, ObservableObject, WKNavigationDelegate {
     @Published var reading = false
+    @Published var night = false
+    private var safeTop: CGFloat = 0
+    private var safeBottom: CGFloat = 0
     private let browser = WKWebView()
     private var section = 0
     private var ready = false
@@ -50,18 +65,36 @@ struct ReaderHost: UIViewRepresentable {
     override init() {
         super.init()
         browser.navigationDelegate = self
+        browser.isOpaque = false
+        browser.backgroundColor = .clear
+        browser.scrollView.backgroundColor = .clear
         browser.scrollView.contentInsetAdjustmentBehavior = .never
         browser.scrollView.bounces = false
         browser.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         let handler = ReaderEvents()
         handler.session = self
         browser.configuration.userContentController.add(handler, name: "readerVisibility")
+        browser.configuration.userContentController.add(handler, name: "readerNight")
         if let url = Bundle.main.url(forResource: "index", withExtension: "html") {
             browser.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
         }
     }
 
-    func attach(to host: UIView, index: Int) {
+    private func updateInsets() {
+        guard ready else { return }
+        let script = """
+        document.documentElement.style.setProperty('--host-top', '\(safeTop)px');
+        document.documentElement.style.setProperty('--host-bottom', '\(safeBottom)px');
+        """
+        browser.evaluateJavaScript(script, completionHandler: nil)
+    }
+
+    func attach(to host: UIView, index: Int, insets: EdgeInsets) {
+        if safeTop != insets.top || safeBottom != insets.bottom {
+            safeTop = insets.top
+            safeBottom = insets.bottom
+            updateInsets()
+        }
         if browser.superview !== host {
             browser.removeFromSuperview()
             browser.frame = host.bounds
@@ -79,6 +112,7 @@ struct ReaderHost: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             ready = true
+            updateInsets()
             showSection()
             Task {
                 let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "history-v2.json")
@@ -121,6 +155,10 @@ struct ReaderHost: UIViewRepresentable {
     func userContentController(_ userContentController: WKUserContentController,
                                didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let visible = message.body as? Bool else { return }
-        session?.reading = visible
+        if message.name == "readerNight" {
+            session?.night = visible
+        } else if message.name == "readerVisibility" {
+            session?.reading = visible
+        }
     }
 }
