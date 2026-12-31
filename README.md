@@ -39,13 +39,14 @@ python tools/build_articles.py
 - `DatawhaleReader/Resources/articles.json`：689 篇文章离线数据
 - `DatawhaleReader/Assets.xcassets/AppIcon.appiconset/AppIcon.png`：鲸鱼 App 图标（1024×1024）
 - `project.yml`：XcodeGen 工程描述（iOS 27.0）
-- `.github/workflows/build-ipa.yml`：GitHub Actions 自动构建（自动选择带 iOS 27 SDK 的 Xcode，校验 `DTSDKName` 为 `iphoneos27.x` 后打包并发布 Release）
+- `.github/workflows/build-ipa.yml`：GitHub Actions 自动构建（自动选择运行器上最新的 Xcode，以 `IPHONEOS_DEPLOYMENT_TARGET=27.0` 构建并校验 `MinimumOSVersion=27.0` 后打包发布 Release）
 - `codemagic.yaml`：Codemagic 云 Mac 备用构建配置
 - `ExportOptions.plist`：企业证书打包配置
 
 ## 自动构建与安装
 1. 向仓库推送 `v*` 标签（或手动触发 `Build iOS IPA` 工作流）。
-2. 工作流自动挑选带 iOS 27 SDK 的 Xcode，`xcodegen generate` 生成工程，Release 无签名打包，生成 `datawhale-v1.0.0.ipa`。
+2. 工作流在 `macos-26-intel` 运行器上自动挑选最新的 Xcode（当前为 Xcode 26.6 / iPhoneOS 26.5 SDK），`xcodegen generate` 生成工程，按 `IPHONEOS_DEPLOYMENT_TARGET=27.0` 做 Release 无签名打包，产物 `MinimumOSVersion=27.0`，生成 `datawhale-v1.0.0.ipa`。
+   - 说明：GitHub 托管运行器中只有 arm64 的 `xcode-27` 镜像带 iPhoneOS 27.x SDK，本账号排队 15 分钟仍无可用机器（被系统取消），因此与 LifeweekReader 一致，用最新 Xcode 以 iOS 27.0 部署目标构建。若你的仓库能调度到 `xcode-27`，把 `runs-on` 改为 `xcode-27` 即可直接用 iPhoneOS 27.x SDK 构建；也可以使用 `codemagic.yaml` 在 Codemagic 的 M2 机器（`xcode: latest`）上构建。
 3. 构建完成后 IPA 上传到 Actions 产物，并自动发布到 GitHub Release。
 4. 下载 Release 中的 `datawhale-v1.0.0.ipa`，使用企业证书签名工具（如爱思助手 / TrollStore / 自签工具）签名后即可安装；最低系统版本为 **iOS 27.0**。
 
